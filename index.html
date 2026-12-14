@@ -43,7 +43,7 @@
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0a0a12);
 
-      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 50);
+      const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 80);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -56,8 +56,8 @@
 
       const R = 3.6;
       const w = 1.4;
-      const segsU = 140;
-      const segsV = 20;
+      const segsU = 160;
+      const segsV = 22;
       const geo = new THREE.BufferGeometry();
       const positions = [];
       const normals = [];
@@ -81,6 +81,9 @@
         return new THREE.Vector3().crossVectors(pu.clone().sub(p), pv.clone().sub(p)).normalize();
       }
 
+      const city = new THREE.Color(0x3a66b0);
+      const highway = new THREE.Color(0xb06a32);
+
       for (let i = 0; i <= segsU; i++) {
         const u = (i / segsU) * Math.PI * 2;
         for (let j = 0; j <= segsV; j++) {
@@ -89,9 +92,18 @@
           const n = mobiusNormal(u, v);
           positions.push(p.x, p.y, p.z);
           normals.push(n.x, n.y, n.z);
-          const phase = (u / (Math.PI * 2)) % 1;
-          if (phase < 0.5) colors.push(0.25, 0.4, 0.7);
-          else colors.push(0.7, 0.4, 0.2);
+
+          // Soft blend around the half-way seam so the color change isn't a hard cut
+          let phase = (u / (Math.PI * 2)) % 1;
+          let blend = 0;
+          const edge = 0.08;
+          if (phase < 0.5 - edge) blend = 0;
+          else if (phase < 0.5 + edge) blend = (phase - (0.5 - edge)) / (2 * edge);
+          else if (phase < 1 - edge) blend = 1;
+          else blend = 1 - (phase - (1 - edge)) / edge; // wrap back
+
+          const c = city.clone().lerp(highway, blend);
+          colors.push(c.r, c.g, c.b);
         }
       }
 
@@ -114,9 +126,8 @@
       scene.add(strip);
 
       const edges = new THREE.EdgesGeometry(geo, 25);
-      scene.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaaccff, transparent: true, opacity: 0.35 })));
+      scene.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaaccff, transparent: true, opacity: 0.3 })));
 
-      // Slightly larger, flatter car so orientation is clearer
       const carGeo = new THREE.BoxGeometry(0.22, 0.10, 0.48);
       const carMat = new THREE.MeshLambertMaterial({ color: 0xff3333, emissive: 0x440000, emissiveIntensity: 0.35 });
       const car = new THREE.Mesh(carGeo, carMat);
@@ -160,27 +171,21 @@
 
         const { p, n } = surfaceAt(t, lateral);
 
-        // Seat car above surface
         const lift = 0.08;
         car.position.copy(p).addScaledVector(n, lift);
 
-        // Stable orientation: project forward onto plane, build orthonormal basis
         const ahead = surfaceAt(t + 0.06, lateral).p;
         let forward = ahead.clone().sub(p);
-        // Remove any component along the normal so it lies in the tangent plane
         forward.addScaledVector(n, -forward.dot(n)).normalize();
 
-        // Right = normal × forward (right-handed)
         const right = new THREE.Vector3().crossVectors(n, forward).normalize();
-        // Re-orthogonalize forward
         forward = new THREE.Vector3().crossVectors(right, n).normalize();
 
-        // Build matrix: X=right, Y=up(normal), Z=forward
         const basis = new THREE.Matrix4().makeBasis(right, n, forward);
         car.quaternion.setFromRotationMatrix(basis);
 
-        // Camera top-down along normal
-        const camDist = 2.6;
+        // Zoomed-out so the whole strip is visible while still tracking the car
+        const camDist = 9.5;
         camera.position.copy(p).addScaledVector(n, camDist);
         camera.lookAt(p);
         camera.up.copy(n);
