@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="description" content="Möbius Spy Hunter: top-down driving on a Möbius strip. Cross the twist to switch maps. Created by Stonekaiju & Grok.">
+  <meta name="author" content="Stonekaiju & Grok">
+  <title>Möbius Spy Hunter</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #000; color: #eee; font-family: system-ui, sans-serif; }
+    #info {
+      position: absolute; top: 10px; left: 10px; max-width: 320px;
+      background: rgba(0,0,0,0.65); padding: 10px 14px; border-radius: 6px;
+      font-size: 13px; line-height: 1.45; z-index: 10; border: 1px solid #334;
+    }
+    #hud {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      font-size: 15px; color: #ffee66; z-index: 10; pointer-events: none;
+      text-shadow: 0 0 6px #000;
+    }
+    #credits {
+      position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; color: #668; z-index: 10; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <strong>Möbius Spy Hunter</strong><br>
+    Drive along the strip. At the twist the road flips to the other side.<br>
+    <strong>Controls:</strong> W/S accelerate/brake, A/D steer.<br>
+    <em>Created by Stonekaiju & Grok</em>
+  </div>
+  <div id="hud">SIDE: CITY &nbsp; SPEED: 0</div>
+  <div id="credits">Created by Stonekaiju & Grok</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const hud = document.getElementById('hud');
+    try {
+      if (typeof THREE === 'undefined') throw new Error('THREE failed to load');
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0a0a12);
+
+      const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0x404060, 0.6));
+      const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+      dir.position.set(5, 10, 5);
+      scene.add(dir);
+
+      // Möbius strip geometry
+      const R = 4.0;
+      const w = 1.2;
+      const segsU = 120;
+      const segsV = 16;
+      const geo = new THREE.BufferGeometry();
+      const positions = [];
+      const normals = [];
+      const uvs = [];
+      const indices = [];
+
+      for (let i = 0; i <= segsU; i++) {
+        const u = (i / segsU) * Math.PI * 2;
+        for (let j = 0; j <= segsV; j++) {
+          const v = (j / segsV - 0.5) * w;
+          const x = (R + v * Math.cos(u / 2)) * Math.cos(u);
+          const y = (R + v * Math.cos(u / 2)) * Math.sin(u);
+          const z = v * Math.sin(u / 2);
+          positions.push(x, z, y);
+          normals.push(0, 1, 0);
+          uvs.push(i / segsU, j / segsV);
+        }
+      }
+      for (let i = 0; i < segsU; i++) {
+        for (let j = 0; j < segsV; j++) {
+          const a = i * (segsV + 1) + j;
+          const b = a + segsV + 1;
+          indices.push(a, b, a + 1);
+          indices.push(b, b + 1, a + 1);
+        }
+      }
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshLambertMaterial({
+        color: 0x4466aa,
+        side: THREE.DoubleSide
+      });
+      const strip = new THREE.Mesh(geo, mat);
+      scene.add(strip);
+
+      const edges = new THREE.EdgesGeometry(geo, 20);
+      scene.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x88aaff, transparent: true, opacity: 0.4 })));
+
+      const carGeo = new THREE.BoxGeometry(0.35, 0.18, 0.7);
+      const carMat = new THREE.MeshLambertMaterial({ color: 0xff4444, emissive: 0x330000, emissiveIntensity: 0.3 });
+      const car = new THREE.Mesh(carGeo, carMat);
+      scene.add(car);
+
+      let t = 0;
+      let speed = 0;
+      let lateral = 0;
+      const keys = {};
+
+      window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+      window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+      function positionOnStrip(tt, lat) {
+        const u = tt % (Math.PI * 2);
+        const v = lat;
+        const x = (R + v * Math.cos(u / 2)) * Math.cos(u);
+        const y = (R + v * Math.cos(u / 2)) * Math.sin(u);
+        const z = v * Math.sin(u / 2);
+        return new THREE.Vector3(x, z, y);
+      }
+
+      function sideName(tt) {
+        const phase = (tt / (Math.PI * 2)) % 1;
+        return phase < 0.5 ? 'CITY' : 'HIGHWAY';
+      }
+
+      let last = performance.now();
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+
+        if (keys['w']) speed = Math.min(speed + 2.2 * dt, 2.8);
+        else if (keys['s']) speed = Math.max(speed - 2.5 * dt, -0.8);
+        else speed *= 0.96;
+
+        if (keys['a']) lateral = Math.max(lateral - 1.1 * dt, -0.45);
+        if (keys['d']) lateral = Math.min(lateral + 1.1 * dt, 0.45);
+        lateral *= 0.98;
+
+        t += speed * dt * 0.55;
+
+        const pos = positionOnStrip(t, lateral);
+        car.position.copy(pos);
+
+        const next = positionOnStrip(t + 0.05, lateral);
+        car.lookAt(next);
+        car.rotateX(Math.PI / 2);
+
+        const camOffset = new THREE.Vector3(0, 3.2, 2.4);
+        camera.position.copy(pos).add(camOffset);
+        camera.lookAt(pos);
+
+        const side = sideName(t);
+        hud.textContent = `SIDE: ${side}   SPEED: ${Math.abs(speed).toFixed(1)}`;
+
+        mat.color.set(side === 'CITY' ? 0x4466aa : 0xaa6644);
+
+        renderer.render(scene, camera);
+      }
+      animate(performance.now());
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+    } catch (err) {
+      hud.textContent = 'Error: ' + err.message;
+      console.error(err);
+    }
+  </script>
+</body>
+</html>
