@@ -152,7 +152,6 @@
         return phase < 0.5 ? 'CITY' : 'HIGHWAY';
       }
 
-      // Continuous normal so camera does not snap at the half-twist
       let lastNormal = new THREE.Vector3(0, 1, 0);
 
       let last = performance.now();
@@ -173,7 +172,6 @@
 
         let { p, n } = surfaceAt(t, lateral);
 
-        // Keep normal continuous with previous frame (prevents 180° flip)
         if (n.dot(lastNormal) < 0) n.negate();
         lastNormal.copy(n);
 
@@ -190,11 +188,17 @@
         const basis = new THREE.Matrix4().makeBasis(right, n, forward);
         car.quaternion.setFromRotationMatrix(basis);
 
-        // Local top-down that follows the continuous normal
-        const camDist = 3.4;
+        // Local top-down, but lock car forward to top of screen (scroller feel)
+        const camDist = 3.2;
         camera.position.copy(p).addScaledVector(n, camDist);
         camera.lookAt(p);
-        camera.up.copy(n);
+
+        // Use the car's forward as camera.up so the car always points "up" on screen
+        const camUp = forward.clone();
+        // Ensure it's orthogonal to the view direction
+        const viewDir = n.clone();
+        camUp.addScaledVector(viewDir, -camUp.dot(viewDir)).normalize();
+        camera.up.copy(camUp);
 
         const side = sideName(t);
         hud.textContent = `SIDE: ${side}   SPEED: ${Math.abs(speed).toFixed(1)}`;
