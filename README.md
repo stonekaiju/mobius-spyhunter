@@ -1,2 +1,13 @@
-# mobius-spyhunter
-Top-down Spy Hunter style game on a Möbius strip. Drive across the twist to switch maps seamlessly. Created by Stonekaiju &amp; Grok.
+# Möbius Spy Hunter
+
+Top-down driving game on a Möbius strip.
+
+Drive along the strip. When you cross the half-twist the road flips to the other side (City ↔ Highway) with no cut.
+
+## Controls
+- **W / S** — accelerate / brake
+- **A / D** — steer left / right
+
+Open `index.html` directly or enable GitHub Pages to play.
+
+Created by Stonekaiju & Grok.
