@@ -43,7 +43,7 @@
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0a0a12);
 
-      const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 80);
+      const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.05, 80);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -152,8 +152,8 @@
         return phase < 0.5 ? 'CITY' : 'HIGHWAY';
       }
 
-      // Stable camera up that does not snap when the local normal flips
-      const stableUp = new THREE.Vector3(0, 1, 0);
+      // Continuous normal so camera does not snap at the half-twist
+      let lastNormal = new THREE.Vector3(0, 1, 0);
 
       let last = performance.now();
       function animate(now) {
@@ -171,7 +171,11 @@
 
         t += speed * dt * 0.5;
 
-        const { p, n } = surfaceAt(t, lateral);
+        let { p, n } = surfaceAt(t, lateral);
+
+        // Keep normal continuous with previous frame (prevents 180° flip)
+        if (n.dot(lastNormal) < 0) n.negate();
+        lastNormal.copy(n);
 
         const lift = 0.08;
         car.position.copy(p).addScaledVector(n, lift);
@@ -186,13 +190,11 @@
         const basis = new THREE.Matrix4().makeBasis(right, n, forward);
         car.quaternion.setFromRotationMatrix(basis);
 
-        // Zoomed-out camera that tracks the car but keeps a continuous up
-        const camDist = 9.5;
-        // Offset slightly above and behind in world space so the whole strip stays readable
-        const camOffset = new THREE.Vector3(0, 6.5, 4.5);
-        camera.position.copy(p).add(camOffset);
+        // Local top-down that follows the continuous normal
+        const camDist = 3.4;
+        camera.position.copy(p).addScaledVector(n, camDist);
         camera.lookAt(p);
-        camera.up.copy(stableUp);
+        camera.up.copy(n);
 
         const side = sideName(t);
         hud.textContent = `SIDE: ${side}   SPEED: ${Math.abs(speed).toFixed(1)}`;
