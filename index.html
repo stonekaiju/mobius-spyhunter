@@ -93,14 +93,13 @@
           positions.push(p.x, p.y, p.z);
           normals.push(n.x, n.y, n.z);
 
-          // Soft blend around the half-way seam so the color change isn't a hard cut
           let phase = (u / (Math.PI * 2)) % 1;
           let blend = 0;
           const edge = 0.08;
           if (phase < 0.5 - edge) blend = 0;
           else if (phase < 0.5 + edge) blend = (phase - (0.5 - edge)) / (2 * edge);
           else if (phase < 1 - edge) blend = 1;
-          else blend = 1 - (phase - (1 - edge)) / edge; // wrap back
+          else blend = 1 - (phase - (1 - edge)) / edge;
 
           const c = city.clone().lerp(highway, blend);
           colors.push(c.r, c.g, c.b);
@@ -153,6 +152,9 @@
         return phase < 0.5 ? 'CITY' : 'HIGHWAY';
       }
 
+      // Stable camera up that does not snap when the local normal flips
+      const stableUp = new THREE.Vector3(0, 1, 0);
+
       let last = performance.now();
       function animate(now) {
         requestAnimationFrame(animate);
@@ -184,11 +186,13 @@
         const basis = new THREE.Matrix4().makeBasis(right, n, forward);
         car.quaternion.setFromRotationMatrix(basis);
 
-        // Zoomed-out so the whole strip is visible while still tracking the car
+        // Zoomed-out camera that tracks the car but keeps a continuous up
         const camDist = 9.5;
-        camera.position.copy(p).addScaledVector(n, camDist);
+        // Offset slightly above and behind in world space so the whole strip stays readable
+        const camOffset = new THREE.Vector3(0, 6.5, 4.5);
+        camera.position.copy(p).add(camOffset);
         camera.lookAt(p);
-        camera.up.copy(n);
+        camera.up.copy(stableUp);
 
         const side = sideName(t);
         hud.textContent = `SIDE: ${side}   SPEED: ${Math.abs(speed).toFixed(1)}`;
