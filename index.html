@@ -43,40 +43,64 @@
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0a0a12);
 
-      const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 50);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       document.body.appendChild(renderer.domElement);
 
-      scene.add(new THREE.AmbientLight(0x404060, 0.6));
-      const dir = new THREE.DirectionalLight(0xffffff, 0.8);
-      dir.position.set(5, 10, 5);
+      scene.add(new THREE.AmbientLight(0x606080, 0.55));
+      const dir = new THREE.DirectionalLight(0xffffff, 0.7);
+      dir.position.set(3, 8, 4);
       scene.add(dir);
 
-      // Möbius strip geometry
-      const R = 4.0;
-      const w = 1.2;
-      const segsU = 120;
-      const segsV = 16;
+      // Möbius strip — proper normals and vertex colors for two sides
+      const R = 3.6;
+      const w = 1.4;
+      const segsU = 140;
+      const segsV = 20;
       const geo = new THREE.BufferGeometry();
       const positions = [];
       const normals = [];
-      const uvs = [];
+      const colors = [];
       const indices = [];
+
+      function mobius(u, v) {
+        const cosU2 = Math.cos(u / 2);
+        const sinU2 = Math.sin(u / 2);
+        const x = (R + v * cosU2) * Math.cos(u);
+        const y = (R + v * cosU2) * Math.sin(u);
+        const z = v * sinU2;
+        return new THREE.Vector3(x, z, y); // y-up
+      }
+
+      function mobiusNormal(u, v) {
+        // Approximate normal via finite differences
+        const du = 0.001, dv = 0.001;
+        const p = mobius(u, v);
+        const pu = mobius(u + du, v);
+        const pv = mobius(u, v + dv);
+        const n = new THREE.Vector3().crossVectors(pu.clone().sub(p), pv.clone().sub(p)).normalize();
+        return n;
+      }
 
       for (let i = 0; i <= segsU; i++) {
         const u = (i / segsU) * Math.PI * 2;
         for (let j = 0; j <= segsV; j++) {
           const v = (j / segsV - 0.5) * w;
-          const x = (R + v * Math.cos(u / 2)) * Math.cos(u);
-          const y = (R + v * Math.cos(u / 2)) * Math.sin(u);
-          const z = v * Math.sin(u / 2);
-          positions.push(x, z, y);
-          normals.push(0, 1, 0);
-          uvs.push(i / segsU, j / segsV);
+          const p = mobius(u, v);
+          const n = mobiusNormal(u, v);
+          positions.push(p.x, p.y, p.z);
+          normals.push(n.x, n.y, n.z);
+
+          // Color by phase so the two halves are distinct; twist swaps which is "up"
+          const phase = (u / (Math.PI * 2)) % 1;
+          const isCity = phase < 0.5;
+          if (isCity) colors.push(0.25, 0.4, 0.7);
+          else colors.push(0.7, 0.4, 0.2);
         }
       }
+
       for (let i = 0; i < segsU; i++) {
         for (let j = 0; j < segsV; j++) {
           const a = i * (segsV + 1) + j;
@@ -85,24 +109,25 @@
           indices.push(b, b + 1, a + 1);
         }
       }
+
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.setIndex(indices);
-      geo.computeVertexNormals();
 
       const mat = new THREE.MeshLambertMaterial({
-        color: 0x4466aa,
+        vertexColors: true,
         side: THREE.DoubleSide
       });
       const strip = new THREE.Mesh(geo, mat);
       scene.add(strip);
 
-      const edges = new THREE.EdgesGeometry(geo, 20);
-      scene.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x88aaff, transparent: true, opacity: 0.4 })));
+      const edges = new THREE.EdgesGeometry(geo, 25);
+      scene.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaaccff, transparent: true, opacity: 0.35 })));
 
-      const carGeo = new THREE.BoxGeometry(0.35, 0.18, 0.7);
-      const carMat = new THREE.MeshLambertMaterial({ color: 0xff4444, emissive: 0x330000, emissiveIntensity: 0.3 });
+      // Car
+      const carGeo = new THREE.BoxGeometry(0.28, 0.14, 0.55);
+      const carMat = new THREE.MeshLambertMaterial({ color: 0xff3333, emissive: 0x440000, emissiveIntensity: 0.35 });
       const car = new THREE.Mesh(carGeo, carMat);
       scene.add(car);
 
@@ -114,13 +139,11 @@
       window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
       window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
-      function positionOnStrip(tt, lat) {
+      function surfaceAt(tt, lat) {
         const u = tt % (Math.PI * 2);
-        const v = lat;
-        const x = (R + v * Math.cos(u / 2)) * Math.cos(u);
-        const y = (R + v * Math.cos(u / 2)) * Math.sin(u);
-        const z = v * Math.sin(u / 2);
-        return new THREE.Vector3(x, z, y);
+        const p = mobius(u, lat);
+        const n = mobiusNormal(u, lat);
+        return { p, n };
       }
 
       function sideName(tt) {
@@ -134,31 +157,37 @@
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
 
-        if (keys['w']) speed = Math.min(speed + 2.2 * dt, 2.8);
-        else if (keys['s']) speed = Math.max(speed - 2.5 * dt, -0.8);
-        else speed *= 0.96;
+        if (keys['w']) speed = Math.min(speed + 2.0 * dt, 2.6);
+        else if (keys['s']) speed = Math.max(speed - 2.4 * dt, -0.6);
+        else speed *= 0.97;
 
-        if (keys['a']) lateral = Math.max(lateral - 1.1 * dt, -0.45);
-        if (keys['d']) lateral = Math.min(lateral + 1.1 * dt, 0.45);
-        lateral *= 0.98;
+        if (keys['a']) lateral = Math.max(lateral - 0.9 * dt, -0.5);
+        if (keys['d']) lateral = Math.min(lateral + 0.9 * dt, 0.5);
+        lateral *= 0.99;
 
-        t += speed * dt * 0.55;
+        t += speed * dt * 0.5;
 
-        const pos = positionOnStrip(t, lateral);
-        car.position.copy(pos);
+        const { p, n } = surfaceAt(t, lateral);
+        // Seat car on surface
+        const carHeight = 0.14;
+        car.position.copy(p).addScaledVector(n, carHeight * 0.5);
 
-        const next = positionOnStrip(t + 0.05, lateral);
-        car.lookAt(next);
-        car.rotateX(Math.PI / 2);
+        // Orient car: up = normal, forward = tangent
+        const ahead = surfaceAt(t + 0.04, lateral).p;
+        const forward = ahead.clone().sub(p).normalize();
+        const right = new THREE.Vector3().crossVectors(forward, n).normalize();
+        const up = n.clone();
+        const mat4 = new THREE.Matrix4().makeBasis(right, up, forward);
+        car.quaternion.setFromRotationMatrix(mat4);
 
-        const camOffset = new THREE.Vector3(0, 3.2, 2.4);
-        camera.position.copy(pos).add(camOffset);
-        camera.lookAt(pos);
+        // Camera: true top-down along local normal
+        const camDist = 2.8;
+        camera.position.copy(p).addScaledVector(n, camDist);
+        camera.lookAt(p);
+        camera.up.copy(up); // keep consistent roll
 
         const side = sideName(t);
         hud.textContent = `SIDE: ${side}   SPEED: ${Math.abs(speed).toFixed(1)}`;
-
-        mat.color.set(side === 'CITY' ? 0x4466aa : 0xaa6644);
 
         renderer.render(scene, camera);
       }
