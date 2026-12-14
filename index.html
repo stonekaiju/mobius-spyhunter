@@ -54,7 +54,6 @@
       dir.position.set(3, 8, 4);
       scene.add(dir);
 
-      // Möbius strip — proper normals and vertex colors for two sides
       const R = 3.6;
       const w = 1.4;
       const segsU = 140;
@@ -71,17 +70,15 @@
         const x = (R + v * cosU2) * Math.cos(u);
         const y = (R + v * cosU2) * Math.sin(u);
         const z = v * sinU2;
-        return new THREE.Vector3(x, z, y); // y-up
+        return new THREE.Vector3(x, z, y);
       }
 
       function mobiusNormal(u, v) {
-        // Approximate normal via finite differences
-        const du = 0.001, dv = 0.001;
+        const du = 0.002, dv = 0.002;
         const p = mobius(u, v);
         const pu = mobius(u + du, v);
         const pv = mobius(u, v + dv);
-        const n = new THREE.Vector3().crossVectors(pu.clone().sub(p), pv.clone().sub(p)).normalize();
-        return n;
+        return new THREE.Vector3().crossVectors(pu.clone().sub(p), pv.clone().sub(p)).normalize();
       }
 
       for (let i = 0; i <= segsU; i++) {
@@ -92,11 +89,8 @@
           const n = mobiusNormal(u, v);
           positions.push(p.x, p.y, p.z);
           normals.push(n.x, n.y, n.z);
-
-          // Color by phase so the two halves are distinct; twist swaps which is "up"
           const phase = (u / (Math.PI * 2)) % 1;
-          const isCity = phase < 0.5;
-          if (isCity) colors.push(0.25, 0.4, 0.7);
+          if (phase < 0.5) colors.push(0.25, 0.4, 0.7);
           else colors.push(0.7, 0.4, 0.2);
         }
       }
@@ -115,18 +109,15 @@
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.setIndex(indices);
 
-      const mat = new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        side: THREE.DoubleSide
-      });
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
       const strip = new THREE.Mesh(geo, mat);
       scene.add(strip);
 
       const edges = new THREE.EdgesGeometry(geo, 25);
       scene.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaaccff, transparent: true, opacity: 0.35 })));
 
-      // Car
-      const carGeo = new THREE.BoxGeometry(0.28, 0.14, 0.55);
+      // Slightly larger, flatter car so orientation is clearer
+      const carGeo = new THREE.BoxGeometry(0.22, 0.10, 0.48);
       const carMat = new THREE.MeshLambertMaterial({ color: 0xff3333, emissive: 0x440000, emissiveIntensity: 0.35 });
       const car = new THREE.Mesh(carGeo, carMat);
       scene.add(car);
@@ -168,23 +159,31 @@
         t += speed * dt * 0.5;
 
         const { p, n } = surfaceAt(t, lateral);
-        // Seat car on surface
-        const carHeight = 0.14;
-        car.position.copy(p).addScaledVector(n, carHeight * 0.5);
 
-        // Orient car: up = normal, forward = tangent
-        const ahead = surfaceAt(t + 0.04, lateral).p;
-        const forward = ahead.clone().sub(p).normalize();
-        const right = new THREE.Vector3().crossVectors(forward, n).normalize();
-        const up = n.clone();
-        const mat4 = new THREE.Matrix4().makeBasis(right, up, forward);
-        car.quaternion.setFromRotationMatrix(mat4);
+        // Seat car above surface
+        const lift = 0.08;
+        car.position.copy(p).addScaledVector(n, lift);
 
-        // Camera: true top-down along local normal
-        const camDist = 2.8;
+        // Stable orientation: project forward onto plane, build orthonormal basis
+        const ahead = surfaceAt(t + 0.06, lateral).p;
+        let forward = ahead.clone().sub(p);
+        // Remove any component along the normal so it lies in the tangent plane
+        forward.addScaledVector(n, -forward.dot(n)).normalize();
+
+        // Right = normal × forward (right-handed)
+        const right = new THREE.Vector3().crossVectors(n, forward).normalize();
+        // Re-orthogonalize forward
+        forward = new THREE.Vector3().crossVectors(right, n).normalize();
+
+        // Build matrix: X=right, Y=up(normal), Z=forward
+        const basis = new THREE.Matrix4().makeBasis(right, n, forward);
+        car.quaternion.setFromRotationMatrix(basis);
+
+        // Camera top-down along normal
+        const camDist = 2.6;
         camera.position.copy(p).addScaledVector(n, camDist);
         camera.lookAt(p);
-        camera.up.copy(up); // keep consistent roll
+        camera.up.copy(n);
 
         const side = sideName(t);
         hud.textContent = `SIDE: ${side}   SPEED: ${Math.abs(speed).toFixed(1)}`;
